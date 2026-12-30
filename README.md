@@ -71,6 +71,21 @@ Note that enabling IPv6 forwarding makes Linux ignore router advertisements
 unless `net.ipv6.conf.eth0.accept_ra=2` is set. A server that gets its IPv6
 default route that way would lose it.
 
+## Why not an existing tool?
+
+The goals were: a handful of clients, one central file, client configs and QR
+codes that can be shown again at any time, and IPv6 inside the tunnel. That the
+server knows the private keys of its clients is a deliberate trade-off for this.
+As of December 2026, judging by documentation and, for the first two, source code:
+
+- [wg-gen](https://github.com/mosquito/wg-gen) 0.2.2 (SQLite) does not store
+  client private keys, so a config is only shown once, on creation.
+- [wg-helper-script](https://github.com/xobotyi/wg-helper-script) 0.1.0 (YAML)
+  is closest in design, but supports only one address per peer, so no dual stack.
+- [wgpl](https://github.com/aleaz/wgpl) 1.2.0 (SQLite) is IPv4 only.
+- [dsnet](https://github.com/naggie/dsnet) (Go, JSON) is the most mature one, but
+  never stores client private keys by design.
+
 ## Tests
 
 `python3 -m unittest`
