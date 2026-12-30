@@ -36,6 +36,33 @@ only changes with `apply`.
 Files are kept in the current directory; use `--dir` or `$WG_MANAGER_DIR` for
 another one, e.g. `/etc/wireguard`. Use one directory per interface.
 
+## Running WireGuard
+
+`wg-quick up` creates the network interface from `wgX.conf`, sets its addresses
+and routes, and runs hooks like `PostUp`; `wg-quick down` removes it again. This
+is needed only once: afterwards `apply` loads added, replaced and removed
+clients without interrupting the others. Only changes to the server's own
+addresses or `extra` lines need a `down` and `up`.
+
+To start the interface at boot, have your init system run `wg-quick up`. On
+systems with systemd, wireguard-tools usually comes with a unit for this. It
+expects the config in `/etc/wireguard`, so keep the files there
+(`--dir /etc/wireguard`):
+
+```sh
+sudo wg-quick down ./wg0.conf                 # only if started by hand before
+sudo systemctl enable --now wg-quick@wg0      # start now and at every boot
+```
+
+Other init systems, such as OpenRC on Alpine, need their own service for it; see
+the documentation of your distribution.
+
+To check the state, run `sudo wg show`. It lists each client as a peer, without
+its name; compare "allowed ips" with the addresses from `./wg-manager.py list`.
+A recent "latest handshake" means that the client has connected. If there is
+none, it has not tried yet, its keys do not match, or a firewall blocks the UDP
+port of the server.
+
 ## Editing wg-manager.json
 
 The file may be edited by hand; run `apply` or `generate` afterwards. The
