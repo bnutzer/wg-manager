@@ -98,6 +98,51 @@ class WgManagerTest(unittest.TestCase):
         self.assertNotIn("PresharedKey", self.conf())
         self.assertIn("NO", self.run_cmd("list"))
 
+    def test_client_overrides(self):
+        self.init("--dns", "192.0.2.53")
+        for name in ("default", "own", "empty"):
+            self.run_cmd("create", "--name", name)
+
+        def change(index, **values):
+            state = self.state()
+            state["clients"][index].update(values)
+            (self.dir / wgm.STATE_NAME).write_text(json.dumps(state))
+
+        change(1, dns=["192.0.2.54"], allowed_ips=["10.9.0.0/24"], persistent_keepalive=25)
+        change(2, dns=[])
+        self.run_cmd("replace", "--name", "own")  # must keep the overrides
+        default, own, empty = (self.run_cmd("clientconfig", "--name", n)
+                               for n in ("default", "own", "empty"))
+        self.assertIn("DNS = 192.0.2.53\n", default)
+        self.assertNotIn("PersistentKeepalive", default)
+        self.assertIn("DNS = 192.0.2.54\n", own)
+        self.assertIn("AllowedIPs = 10.9.0.0/24\n", own)
+        self.assertIn("PersistentKeepalive = 25\n", own)
+        self.assertNotIn("DNS", empty)
+        self.assertIn("AllowedIPs = 0.0.0.0/0, ::/0\n", empty)
+
+        change(2, dns="192.0.2.53")
+        self.assertIn("must be a list", self.run_cmd("clientconfig", "--name", "empty", rc=1))
+        change(2, dns=[], allowed_ips=[])
+        self.assertIn("must not be empty", self.run_cmd("clientconfig", "--name", "empty", rc=1))
+
+    def test_create_with_overrides(self):
+        self.init("--dns", "192.0.2.53")
+        self.run_cmd("create", "--name", "plain")
+        self.run_cmd("create", "--name", "own", "--dns", "", "--persistent-keepalive", "25",
+                     "--allowed-ips", "10.9.0.0/24, fd00:1::/64")
+        plain, own = self.state()["clients"]
+        self.assertFalse({"dns", "allowed_ips", "persistent_keepalive"} & set(plain))
+        self.assertEqual(own["dns"], [])
+        conf = self.run_cmd("clientconfig", "--name", "own")
+        self.assertNotIn("DNS", conf)
+        self.assertIn("AllowedIPs = 10.9.0.0/24, fd00:1::/64\n", conf)
+        self.assertIn("PersistentKeepalive = 25\n", conf)
+        for option, value in (("--allowed-ips", ""), ("--allowed-ips", "x"),
+                              ("--persistent-keepalive", "-1"), ("--dns", "a b")):
+            self.run_cmd("create", "--name", "bad", f"{option}={value}", rc=1)
+        self.assertEqual(len(self.state()["clients"]), 2)
+
     def test_files_are_private(self):
         self.init()
         self.run_cmd("create", "--name", "a")

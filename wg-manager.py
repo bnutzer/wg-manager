@@ -117,10 +117,19 @@ def parse_endpoint(value, default_port):
 
 def parse_allowed_ips(value):
     try:
-        return [str(ipaddress.ip_network(v.strip(), strict=False))
+        nets = [str(ipaddress.ip_network(v.strip(), strict=False))
                 for v in value.split(",") if v.strip()]
     except ValueError as e:
         raise Error(f"Invalid AllowedIPs: {e}")
+    if not nets:
+        raise Error("AllowedIPs must not be empty")
+    return nets
+
+
+def parse_keepalive(value):
+    if not value.isdecimal() or int(value) > 65535:
+        raise Error(f"Invalid keepalive: {value!r} (expected seconds, 0 for off)")
+    return int(value)
 
 
 def parse_dns(value):
@@ -229,8 +238,22 @@ def render_server(state):
     return "\n".join(lines) + "\n"
 
 
+def client_settings(state, client):
+    """Merge client_defaults with the client's own values, even empty ones."""
+    defaults = state["client_defaults"]
+    settings = {key: client.get(key, defaults.get(key))
+                for key in ("allowed_ips", "dns", "persistent_keepalive")}
+    for key in ("allowed_ips", "dns"):
+        if not isinstance(settings[key] or [], list):
+            raise Error(f"{STATE_NAME}: {key} for client {client['name']!r} "
+                        'must be a list, e.g. ["192.0.2.1"]')
+    if not settings["allowed_ips"]:
+        raise Error(f"{STATE_NAME}: allowed_ips for client {client['name']!r} must not be empty")
+    return settings
+
+
 def render_client(state, client):
-    server, defaults = state["server"], state["client_defaults"]
+    server, settings = state["server"], client_settings(state, client)
     prefixes = {}
     for address in server["addresses"]:
         iface = ipaddress.ip_interface(address)
@@ -240,15 +263,15 @@ def render_client(state, client):
     lines = ["[Interface]", f"# {client['name']}",
              "Address = " + ", ".join(addresses),
              f"PrivateKey = {client['private_key']}"]
-    if defaults["dns"]:
-        lines.append("DNS = " + ", ".join(defaults["dns"]))
+    if settings["dns"]:
+        lines.append("DNS = " + ", ".join(settings["dns"]))
     lines += ["", "[Peer]", f"PublicKey = {pubkey(server['private_key'])}"]
     if client.get("preshared_key"):
         lines.append(f"PresharedKey = {client['preshared_key']}")
-    lines += ["AllowedIPs = " + ", ".join(defaults["allowed_ips"]),
+    lines += ["AllowedIPs = " + ", ".join(settings["allowed_ips"]),
               f"Endpoint = {server['endpoint']}"]
-    if defaults.get("persistent_keepalive"):
-        lines.append(f"PersistentKeepalive = {defaults['persistent_keepalive']}")
+    if settings["persistent_keepalive"]:
+        lines.append(f"PersistentKeepalive = {settings['persistent_keepalive']}")
     return "\n".join(lines) + "\n"
 
 
@@ -316,14 +339,8 @@ def cmd_init(args, directory):
                    lambda v: parse_endpoint(v, port), tty)
     routes = ", ".join(r for a, r in ((v4, "0.0.0.0/0"), (v6, "::/0")) if a)
 
-    def allowed(value):
-        nets = parse_allowed_ips(value)
-        if not nets:
-            raise Error("AllowedIPs must not be empty")
-        return nets
-
     allowed_ips = ask(args.allowed_ips, "Networks clients route through the tunnel",
-                      routes, allowed, tty)
+                      routes, parse_allowed_ips, tty)
     dns = ask(args.dns, "DNS servers for clients (comma separated, empty for none)", "",
               parse_dns, tty)
 
@@ -360,6 +377,12 @@ def cmd_create(args, directory):
         "private_key": genkey(),
         "preshared_key": genpsk(),
     }
+    # Only store what was given, everything else follows client_defaults
+    for key, parse in (("allowed_ips", parse_allowed_ips), ("dns", parse_dns),
+                       ("persistent_keepalive", parse_keepalive)):
+        value = getattr(args, key)
+        if value is not None:
+            client[key] = parse(value)
     state["clients"].append(client)
     save(directory, state)
     print(f"Created {name!r} with {', '.join(client['addresses'])}")
@@ -451,7 +474,11 @@ def build_parser():
     p.add_argument("--allowed-ips", help="networks that clients route through the tunnel")
     p.add_argument("--dns", help="DNS servers for clients")
 
-    command("create", cmd_create, "add a client with new keys and the next free addresses", True)
+    p = command("create", cmd_create, "add a client with new keys and the next free addresses", True)
+    p.add_argument("--allowed-ips", help="override the default for this client")
+    p.add_argument("--dns", help="override the default for this client, '' for none")
+    p.add_argument("--persistent-keepalive", metavar="SECONDS",
+                   help="override the default for this client, 0 for off")
     command("replace", cmd_replace, "renew private key and PSK of a client, keep its addresses", True)
     command("remove", cmd_remove, "delete a client", True)
     command("list", cmd_list, "list all clients")

@@ -41,6 +41,10 @@ previous version is kept as `wg-manager.json.bak` by each command that changes i
 
 - `client_defaults` applies to all clients (`allowed_ips`, `dns`,
   `persistent_keepalive`). The clients need their new config afterwards.
+- Each of these settings can be overridden by adding it to an entry in
+  `clients`. An empty value counts too: `"dns": []` means no DNS server for
+  this client, whatever the default is. Without the entry, the default applies.
+  `create` sets them with `--allowed-ips`, `--dns` and `--persistent-keepalive`.
 - `server.extra` is a list of additional lines for the `[Interface]` section.
 - An existing setup can be carried over by entering the private keys and
   addresses. `"preshared_key": null` is a client without PSK, which `replace`
