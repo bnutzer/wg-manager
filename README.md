@@ -1,0 +1,69 @@
+# wg-manager
+
+Manages a small WireGuard server and its clients. All data, including the
+private keys of the clients, lives in one file, `wg-manager.json`. `wgX.conf`,
+client configs and QR codes are generated from it at any time.
+
+Needs Python 3.9+, `wg` (wireguard-tools) and `qrencode`, no Python packages.
+
+## Usage
+
+```sh
+./wg-manager.py init                          # asks for networks, endpoint, ...
+./wg-manager.py create --name phone           # allocates addresses, keys and PSK
+./wg-manager.py qr --name phone               # or: clientconfig --name phone
+sudo wg-quick up ./wg0.conf                   # first start
+sudo ./wg-manager.py apply                    # later: load changes without a restart
+```
+
+| Command        | Purpose                                                           |
+|----------------|-------------------------------------------------------------------|
+| `init`         | Set up a server. Every question is also available as an option    |
+| `create`       | Add a client                                                      |
+| `replace`      | New private key and PSK for a client, addresses stay the same     |
+| `remove`       | Delete a client                                                   |
+| `list`         | Show clients, their addresses and whether they have a PSK         |
+| `clientconfig` | Show the client config, or write it to a file with `-o`           |
+| `qr`           | Show the client config as QR code, or write a PNG with `-o`       |
+| `generate`     | Regenerate `wgX.conf`                                             |
+| `apply`        | Regenerate `wgX.conf` and load it into the running interface      |
+
+`create`, `replace` and `remove` update `wgX.conf`, but a running interface
+only changes with `apply`.
+
+Files are kept in the current directory; use `--dir` or `$WG_MANAGER_DIR` for
+another one, e.g. `/etc/wireguard`. Use one directory per interface.
+
+## Editing wg-manager.json
+
+The file may be edited by hand; run `apply` or `generate` afterwards. The
+previous version is kept as `wg-manager.json.bak` by each command that changes it.
+
+- `client_defaults` applies to all clients (`allowed_ips`, `dns`,
+  `persistent_keepalive`). The clients need their new config afterwards.
+- `server.extra` is a list of additional lines for the `[Interface]` section.
+- An existing setup can be carried over by entering the private keys and
+  addresses. `"preshared_key": null` is a client without PSK, which `replace`
+  can upgrade later.
+
+## Routing all traffic through the server
+
+By default clients send all their traffic through the tunnel. That needs
+forwarding and NAT on the server, which wg-manager does not set up by itself.
+With nftables and `eth0` as the public interface, for example:
+
+```json
+"extra": [
+  "PostUp = sysctl -w net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1",
+  "PostUp = nft 'add table inet %i; add chain inet %i nat { type nat hook postrouting priority srcnat; }; add rule inet %i nat oifname eth0 masquerade'",
+  "PostDown = nft delete table inet %i"
+]
+```
+
+Note that enabling IPv6 forwarding makes Linux ignore router advertisements
+unless `net.ipv6.conf.eth0.accept_ra=2` is set. A server that gets its IPv6
+default route that way would lose it.
+
+## Tests
+
+`python3 -m unittest`

@@ -1,0 +1,6 @@
+# Everything generated here contains private keys
+wg-manager.json*
+*.conf
+*.png
+*.key
+__pycache__/
