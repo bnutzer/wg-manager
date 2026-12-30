@@ -4,7 +4,9 @@ Manages a small WireGuard server and its clients. All data, including the
 private keys of the clients, lives in one file, `wg-manager.json`. `wgX.conf`,
 client configs and QR codes are generated from it at any time.
 
-Needs Python 3.9+, `wg` (wireguard-tools) and `qrencode`, no Python packages.
+Needs Python 3.9+, `wg` ([wireguard-tools](https://www.wireguard.com/install/))
+and [`qrencode`](https://fukuchi.org/works/qrencode/), no Python packages. Most
+Linux distributions package both tools.
 
 ## Usage
 
