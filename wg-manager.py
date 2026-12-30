@@ -218,6 +218,16 @@ def allocate(state):
 
 # --- rendering -------------------------------------------------------------------
 
+def extra_lines(lines, owner):
+    """Check additional [Interface] lines like 'PostUp = ...'."""
+    lines = lines or []
+    if not isinstance(lines, list) or not all(
+            isinstance(line, str) and re.fullmatch(r"\s*[A-Za-z]+\s*=.+", line) for line in lines):
+        raise Error(f"{STATE_NAME}: extra for {owner} must be a list of lines, "
+                    'e.g. ["PostUp = some command"]')
+    return lines
+
+
 def render_server(state):
     server = state["server"]
     lines = [
@@ -226,7 +236,7 @@ def render_server(state):
         "Address = " + ", ".join(server["addresses"]),
         f"ListenPort = {server['listen_port']}",
         f"PrivateKey = {server['private_key']}",
-        *server.get("extra", []),
+        *extra_lines(server.get("extra"), "the server"),
     ]
     for client in state["clients"]:
         hosts = [f"{a}/{ipaddress.ip_address(a).max_prefixlen}" for a in client["addresses"]]
@@ -242,7 +252,7 @@ def client_settings(state, client):
     """Merge client_defaults with the client's own values, even empty ones."""
     defaults = state["client_defaults"]
     settings = {key: client.get(key, defaults.get(key))
-                for key in ("allowed_ips", "dns", "persistent_keepalive")}
+                for key in ("allowed_ips", "dns", "persistent_keepalive", "extra")}
     for key in ("allowed_ips", "dns"):
         if not isinstance(settings[key] or [], list):
             raise Error(f"{STATE_NAME}: {key} for client {client['name']!r} "
@@ -265,6 +275,7 @@ def render_client(state, client):
              f"PrivateKey = {client['private_key']}"]
     if settings["dns"]:
         lines.append("DNS = " + ", ".join(settings["dns"]))
+    lines += extra_lines(settings["extra"], f"client {client['name']!r}")
     lines += ["", "[Peer]", f"PublicKey = {pubkey(server['private_key'])}"]
     if client.get("preshared_key"):
         lines.append(f"PresharedKey = {client['preshared_key']}")

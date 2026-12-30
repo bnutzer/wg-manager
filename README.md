@@ -45,7 +45,10 @@ previous version is kept as `wg-manager.json.bak` by each command that changes i
   `clients`. An empty value counts too: `"dns": []` means no DNS server for
   this client, whatever the default is. Without the entry, the default applies.
   `create` sets them with `--allowed-ips`, `--dns` and `--persistent-keepalive`.
-- `server.extra` is a list of additional lines for the `[Interface]` section.
+- `extra` is a list of additional lines for the `[Interface]` section, e.g.
+  `["PostUp = some command"]`. It works for `server`, for an entry in `clients`,
+  and in `client_defaults`. Hooks like `PostUp` are meant for clients using
+  `wg-quick`; the WireGuard apps for phones do not support them.
 - An existing setup can be carried over by entering the private keys and
   addresses. `"preshared_key": null` is a client without PSK, which `replace`
   can upgrade later.

@@ -143,6 +143,25 @@ class WgManagerTest(unittest.TestCase):
             self.run_cmd("create", "--name", "bad", f"{option}={value}", rc=1)
         self.assertEqual(len(self.state()["clients"]), 2)
 
+    def test_client_extra(self):
+        self.init()
+        self.run_cmd("create", "--name", "a")
+        self.run_cmd("create", "--name", "b")
+        state = self.state()
+        path = self.dir / wgm.STATE_NAME
+        state["clients"][0]["extra"] = ["PostUp = ip route add 192.0.2.0/24 dev %i"]
+        path.write_text(json.dumps(state))
+        self.run_cmd("replace", "--name", "a")
+        interface, peer = self.run_cmd("clientconfig", "--name", "a").split("[Peer]")
+        self.assertIn("PostUp = ip route add 192.0.2.0/24 dev %i\n", interface)
+        self.assertNotIn("PostUp", self.run_cmd("clientconfig", "--name", "b"))
+        self.assertNotIn("PostUp", self.conf())
+        for bad in ("PostUp = x", ["no setting"], ["PostUp = x\n[Peer]"], [1]):
+            state["clients"][0]["extra"] = bad
+            path.write_text(json.dumps(state))
+            self.assertIn("must be a list of lines",
+                          self.run_cmd("clientconfig", "--name", "a", rc=1))
+
     def test_files_are_private(self):
         self.init()
         self.run_cmd("create", "--name", "a")
